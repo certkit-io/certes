@@ -23,6 +23,10 @@ namespace Certes.Acme
         /// </summary>
         /// <param name="csr">The CSR in DER.</param>
         /// <returns>The order finalized.</returns>
+        /// <remarks>
+        /// Sends the CSR immediately without waiting for the order to become ready.
+        /// Use the <c>Generate</c> extension overloads that take a DER CSR to wait for readiness first.
+        /// </remarks>
         Task<Order> Finalize(byte[] csr);
         
         /// <summary>
