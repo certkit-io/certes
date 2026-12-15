@@ -60,15 +60,28 @@ namespace Certes
         {
             var pem = File.ReadAllText("./Data/cert-es256.pem");
 
-            var orderCtxMock = new Mock<IOrderContext>();
-            orderCtxMock.Setup(m => m.Download(null, 1)).ReturnsAsync(new CertificateChain(pem));
-            orderCtxMock.Setup(m => m.Resource()).ReturnsAsync(new Order
+            var pendingOrder = new Order
             {
                 Identifiers = new[] {
                     new Identifier { Value = "www.certes.com", Type = IdentifierType.Dns },
                 },
                 Status = OrderStatus.Pending,
-            });
+            };
+            var readyOrder = new Order
+            {
+                Identifiers = pendingOrder.Identifiers,
+                Status = OrderStatus.Ready,
+            };
+
+            var orderCtxMock = new Mock<IOrderContext>();
+            orderCtxMock.Setup(m => m.Download(null, 0)).ReturnsAsync(new CertificateChain(pem));
+            orderCtxMock.SetupSequence(m => m.Resource())
+                .ReturnsAsync(pendingOrder)
+                .ReturnsAsync(readyOrder)
+                .ReturnsAsync(readyOrder)
+                .ReturnsAsync(pendingOrder)
+                .ReturnsAsync(readyOrder)
+                .ReturnsAsync(readyOrder);
             orderCtxMock.Setup(m => m.Finalize(It.IsAny<byte[]>()))
                 .ReturnsAsync(new Order
                 {
@@ -97,6 +110,145 @@ namespace Certes
             Assert.Equal(
                 pem.Where(c => !char.IsWhiteSpace(c)),
                 certInfoNoCn.Certificate.ToPem().Where(c => !char.IsWhiteSpace(c)));
+        }
+
+        [Fact]
+        public async Task CanGenerateFromCsrWhenOrderPending()
+        {
+            var pem = File.ReadAllText("./Data/cert-es256.pem");
+            var csr = new byte[] { 1, 2, 3 };
+
+            var orderCtxMock = new Mock<IOrderContext>();
+            orderCtxMock.Setup(m => m.Download(null, 0)).ReturnsAsync(new CertificateChain(pem));
+            orderCtxMock.SetupSequence(m => m.Resource())
+                .ReturnsAsync(new Order { Status = OrderStatus.Pending })
+                .ReturnsAsync(new Order { Status = OrderStatus.Ready });
+            orderCtxMock.Setup(m => m.Finalize(csr))
+                .ReturnsAsync(new Order { Status = OrderStatus.Valid });
+
+            var certInfo = await orderCtxMock.Object.Generate(csr);
+
+            Assert.Equal(
+                pem.Where(c => !char.IsWhiteSpace(c)),
+                certInfo.Certificate.ToPem().Where(c => !char.IsWhiteSpace(c)));
+            orderCtxMock.Verify(m => m.Resource(), Times.Exactly(2));
+            orderCtxMock.Verify(m => m.Finalize(csr), Times.Once());
+        }
+
+        [Fact]
+        public async Task CanGenerateFromCsrWithMaxWaitWhenOrderPending()
+        {
+            var pem = File.ReadAllText("./Data/cert-es256.pem");
+            var csr = new byte[] { 1, 2, 3 };
+
+            var orderCtxMock = new Mock<IOrderContext>();
+            orderCtxMock.Setup(m => m.Download(It.IsAny<TimeSpan>(), null))
+                .ReturnsAsync(new CertificateChain(pem));
+            orderCtxMock.SetupSequence(m => m.Resource())
+                .ReturnsAsync(new Order { Status = OrderStatus.Pending })
+                .ReturnsAsync(new Order { Status = OrderStatus.Ready });
+            orderCtxMock.Setup(m => m.Finalize(csr))
+                .ReturnsAsync(new Order { Status = OrderStatus.Valid });
+
+            var certInfo = await orderCtxMock.Object.Generate(csr, TimeSpan.FromMinutes(1));
+
+            Assert.Equal(
+                pem.Where(c => !char.IsWhiteSpace(c)),
+                certInfo.Certificate.ToPem().Where(c => !char.IsWhiteSpace(c)));
+            orderCtxMock.Verify(m => m.Resource(), Times.Exactly(2));
+            orderCtxMock.Verify(m => m.Finalize(csr), Times.Once());
+        }
+
+        [Fact]
+        public async Task CanGenerateWhenOrderPendingAfterFinalize()
+        {
+            var pem = File.ReadAllText("./Data/cert-es256.pem");
+            var csr = new byte[] { 1, 2, 3 };
+
+            var orderCtxMock = new Mock<IOrderContext>();
+            orderCtxMock.Setup(m => m.Download(null, It.IsAny<int>()))
+                .ReturnsAsync(new CertificateChain(pem));
+            orderCtxMock.SetupSequence(m => m.Resource())
+                .ReturnsAsync(new Order { Status = OrderStatus.Ready })
+                .ReturnsAsync(new Order { Status = OrderStatus.Valid });
+            orderCtxMock.Setup(m => m.Finalize(csr))
+                .ReturnsAsync(new Order { Status = OrderStatus.Pending });
+
+            var certInfo = await orderCtxMock.Object.Generate(csr);
+
+            Assert.Equal(
+                pem.Where(c => !char.IsWhiteSpace(c)),
+                certInfo.Certificate.ToPem().Where(c => !char.IsWhiteSpace(c)));
+            orderCtxMock.Verify(m => m.Resource(), Times.Exactly(2));
+            orderCtxMock.Verify(m => m.Finalize(csr), Times.Once());
+        }
+
+        [Fact]
+        public async Task CanGenerateWithMaxWaitWhenOrderPendingAfterFinalize()
+        {
+            var pem = File.ReadAllText("./Data/cert-es256.pem");
+            var csr = new byte[] { 1, 2, 3 };
+
+            var orderCtxMock = new Mock<IOrderContext>();
+            orderCtxMock.Setup(m => m.Download(It.IsAny<TimeSpan>(), null))
+                .ReturnsAsync(new CertificateChain(pem));
+            orderCtxMock.SetupSequence(m => m.Resource())
+                .ReturnsAsync(new Order { Status = OrderStatus.Ready })
+                .ReturnsAsync(new Order { Status = OrderStatus.Valid });
+            orderCtxMock.Setup(m => m.Finalize(csr))
+                .ReturnsAsync(new Order { Status = OrderStatus.Pending });
+
+            var certInfo = await orderCtxMock.Object.Generate(csr, TimeSpan.FromMinutes(1));
+
+            Assert.Equal(
+                pem.Where(c => !char.IsWhiteSpace(c)),
+                certInfo.Certificate.ToPem().Where(c => !char.IsWhiteSpace(c)));
+            orderCtxMock.Verify(m => m.Resource(), Times.Exactly(2));
+            orderCtxMock.Verify(m => m.Finalize(csr), Times.Once());
+        }
+
+        [Fact]
+        public async Task DoNotFinalizeCsrWhileOrderPending()
+        {
+            var csr = new byte[] { 1, 2, 3 };
+
+            var orderCtxMock = new Mock<IOrderContext>();
+            orderCtxMock.Setup(m => m.Resource())
+                .ReturnsAsync(new Order { Status = OrderStatus.Pending });
+
+            await Assert.ThrowsAsync<AcmeException>(() =>
+                orderCtxMock.Object.Generate(csr, retryCount: 0));
+            await Assert.ThrowsAsync<AcmeException>(() =>
+                orderCtxMock.Object.Generate(csr, TimeSpan.Zero));
+
+            orderCtxMock.Verify(m => m.Finalize(It.IsAny<byte[]>()), Times.Never());
+        }
+
+        [Fact]
+        public async Task PendingBeforeReadyNullResourceSkipsFinalizeAndThrowsStatusError()
+        {
+            var pending = new Order
+            {
+                Identifiers = new[] { new Identifier { Value = "www.certes.com", Type = IdentifierType.Dns } },
+                Status = OrderStatus.Pending,
+            };
+
+            var orderCtxMock = new Mock<IOrderContext>();
+            orderCtxMock.SetupSequence(m => m.Resource())
+                .ReturnsAsync(pending)
+                .ReturnsAsync((Order)null);
+
+            var key = KeyFactory.NewKey(KeyAlgorithm.RS256);
+
+            var exception = await Assert.ThrowsAsync<AcmeException>(() => orderCtxMock.Object.Generate(
+                new CsrInfo { CommonName = "www.certes.com" },
+                key,
+                null,
+                3));
+
+            Assert.Equal(string.Format(Properties.Strings.ErrorInvalidOrderStatusForFinalize, "Unknown"), exception.Message);
+            orderCtxMock.Verify(m => m.Resource(), Times.Exactly(2));
+            orderCtxMock.Verify(m => m.Finalize(It.IsAny<byte[]>()), Times.Never);
         }
 
         [Fact]
@@ -248,7 +400,7 @@ namespace Certes
                 },
                 Certificate = certDefaultLoc,
                 Finalize = finalizeLoc,
-                Status = OrderStatus.Pending,
+                Status = OrderStatus.Ready,
             });
             
             var key = KeyFactory.NewKey(KeyAlgorithm.RS256);
@@ -318,7 +470,7 @@ namespace Certes
                 Identifiers = new[] {
                     new Identifier { Value = "www.certes.com", Type = IdentifierType.Dns },
                 },
-                Status = OrderStatus.Pending,
+                Status = OrderStatus.Ready,
             });
             orderCtxMock.Setup(m => m.Finalize(It.IsAny<byte[]>()))
                 .ReturnsAsync(new Order

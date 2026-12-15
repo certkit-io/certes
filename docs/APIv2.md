@@ -141,7 +141,9 @@ Download the certificate PEM signed with a specific root certificate
 var certChain = await order.Download("ISRG X1 Root");
 ```
 
-Retry the order lookup if the certificate URI is not yet available.
+Retry the order lookup if the certificate URI is not yet available, and the
+certificate download if it is empty or fails with a transient server error.
+Other ACME errors are thrown as `AcmeRequestException` with the CA's `Error`.
 
 ```C#
 var certChain = await order.Download(numRetries: 3);

@@ -249,7 +249,9 @@ data.json
 gh-pages/
 launchSettings.json
 local.settings.json
+.claude/settings.local.json
 .vscode/
 .DS_Store
 *.arm.json
 *Zip Deploy.json
+.opencode/
