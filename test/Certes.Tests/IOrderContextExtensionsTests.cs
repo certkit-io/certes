@@ -160,6 +160,54 @@ namespace Certes
         }
 
         [Fact]
+        public async Task CanGenerateWhenOrderPendingAfterFinalize()
+        {
+            var pem = File.ReadAllText("./Data/cert-es256.pem");
+            var csr = new byte[] { 1, 2, 3 };
+
+            var orderCtxMock = new Mock<IOrderContext>();
+            orderCtxMock.Setup(m => m.Download(null, It.IsAny<int>()))
+                .ReturnsAsync(new CertificateChain(pem));
+            orderCtxMock.SetupSequence(m => m.Resource())
+                .ReturnsAsync(new Order { Status = OrderStatus.Ready })
+                .ReturnsAsync(new Order { Status = OrderStatus.Valid });
+            orderCtxMock.Setup(m => m.Finalize(csr))
+                .ReturnsAsync(new Order { Status = OrderStatus.Pending });
+
+            var certInfo = await orderCtxMock.Object.Generate(csr);
+
+            Assert.Equal(
+                pem.Where(c => !char.IsWhiteSpace(c)),
+                certInfo.Certificate.ToPem().Where(c => !char.IsWhiteSpace(c)));
+            orderCtxMock.Verify(m => m.Resource(), Times.Exactly(2));
+            orderCtxMock.Verify(m => m.Finalize(csr), Times.Once());
+        }
+
+        [Fact]
+        public async Task CanGenerateWithMaxWaitWhenOrderPendingAfterFinalize()
+        {
+            var pem = File.ReadAllText("./Data/cert-es256.pem");
+            var csr = new byte[] { 1, 2, 3 };
+
+            var orderCtxMock = new Mock<IOrderContext>();
+            orderCtxMock.Setup(m => m.Download(It.IsAny<TimeSpan>(), null))
+                .ReturnsAsync(new CertificateChain(pem));
+            orderCtxMock.SetupSequence(m => m.Resource())
+                .ReturnsAsync(new Order { Status = OrderStatus.Ready })
+                .ReturnsAsync(new Order { Status = OrderStatus.Valid });
+            orderCtxMock.Setup(m => m.Finalize(csr))
+                .ReturnsAsync(new Order { Status = OrderStatus.Pending });
+
+            var certInfo = await orderCtxMock.Object.Generate(csr, TimeSpan.FromMinutes(1));
+
+            Assert.Equal(
+                pem.Where(c => !char.IsWhiteSpace(c)),
+                certInfo.Certificate.ToPem().Where(c => !char.IsWhiteSpace(c)));
+            orderCtxMock.Verify(m => m.Resource(), Times.Exactly(2));
+            orderCtxMock.Verify(m => m.Finalize(csr), Times.Once());
+        }
+
+        [Fact]
         public async Task DoNotFinalizeCsrWhileOrderPending()
         {
             var csr = new byte[] { 1, 2, 3 };

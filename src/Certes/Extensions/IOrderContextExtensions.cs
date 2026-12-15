@@ -132,7 +132,7 @@ namespace Certes
 
             order = await finalize();
 
-            while ((order == null || order.Status == OrderStatus.Processing) && retryCount-- > 0)
+            while (IsAwaitingFinalization(order) && retryCount-- > 0)
             {
                 await Task.Delay(TimeSpan.FromSeconds(OrderContext.GetRetryDelaySeconds(context.RetryAfter)));
                 order = await context.Resource();
@@ -164,7 +164,7 @@ namespace Certes
 
             order = await finalize();
 
-            while ((order == null || order.Status == OrderStatus.Processing) && DateTime.UtcNow < deadline)
+            while (IsAwaitingFinalization(order) && DateTime.UtcNow < deadline)
             {
                 await Task.Delay(TimeSpan.FromSeconds(OrderContext.GetRetryDelaySeconds(context.RetryAfter)));
                 order = await context.Resource();
@@ -180,6 +180,14 @@ namespace Certes
                 remaining = TimeSpan.Zero;
 
             return await context.Download(remaining, preferredChain);
+        }
+
+        // Some CAs briefly report Pending after finalization; keep polling rather than failing.
+        private static bool IsAwaitingFinalization(Order order)
+        {
+            return order == null ||
+                order.Status == OrderStatus.Pending ||
+                order.Status == OrderStatus.Processing;
         }
 
         /// <summary>
