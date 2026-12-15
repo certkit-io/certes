@@ -225,6 +225,33 @@ namespace Certes
         }
 
         [Fact]
+        public async Task PendingBeforeReadyNullResourceSkipsFinalizeAndThrowsStatusError()
+        {
+            var pending = new Order
+            {
+                Identifiers = new[] { new Identifier { Value = "www.certes.com", Type = IdentifierType.Dns } },
+                Status = OrderStatus.Pending,
+            };
+
+            var orderCtxMock = new Mock<IOrderContext>();
+            orderCtxMock.SetupSequence(m => m.Resource())
+                .ReturnsAsync(pending)
+                .ReturnsAsync((Order)null);
+
+            var key = KeyFactory.NewKey(KeyAlgorithm.RS256);
+
+            var exception = await Assert.ThrowsAsync<AcmeException>(() => orderCtxMock.Object.Generate(
+                new CsrInfo { CommonName = "www.certes.com" },
+                key,
+                null,
+                3));
+
+            Assert.Equal(string.Format(Properties.Strings.ErrorInvalidOrderStatusForFinalize, "Unknown"), exception.Message);
+            orderCtxMock.Verify(m => m.Resource(), Times.Exactly(2));
+            orderCtxMock.Verify(m => m.Finalize(It.IsAny<byte[]>()), Times.Never);
+        }
+
+        [Fact]
         public async Task CanGenerateCertificateWhenOrderProcessing()
         {
             var pem = File.ReadAllText("./Data/cert-es256.pem");

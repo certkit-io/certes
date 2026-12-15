@@ -119,15 +119,15 @@ namespace Certes
         private static async Task<CertificateChain> GenerateCore(IOrderContext context, Func<Task<Order>> finalize, string preferredChain, int retryCount)
         {
             var order = await context.Resource();
-            while (order.Status == OrderStatus.Pending && retryCount-- > 0)
+            while (order?.Status == OrderStatus.Pending && retryCount-- > 0)
             {
                 await Task.Delay(TimeSpan.FromSeconds(OrderContext.GetRetryDelaySeconds(context.RetryAfter)));
                 order = await context.Resource();
             }
 
-            if (order.Status != OrderStatus.Ready)
+            if (order?.Status != OrderStatus.Ready)
             {
-                throw new AcmeException(string.Format(Strings.ErrorInvalidOrderStatusForFinalize, order.Status?.ToString() ?? "Unknown"));
+                throw new AcmeException(string.Format(Strings.ErrorInvalidOrderStatusForFinalize, order?.Status?.ToString() ?? "Unknown"));
             }
 
             order = await finalize();
@@ -151,15 +151,15 @@ namespace Certes
             var deadline = DateTime.UtcNow + maxWait;
 
             var order = await context.Resource();
-            while (order.Status == OrderStatus.Pending && DateTime.UtcNow < deadline)
+            while (order?.Status == OrderStatus.Pending && DateTime.UtcNow < deadline)
             {
                 await Task.Delay(TimeSpan.FromSeconds(OrderContext.GetRetryDelaySeconds(context.RetryAfter)));
                 order = await context.Resource();
             }
 
-            if (order.Status != OrderStatus.Ready)
+            if (order?.Status != OrderStatus.Ready)
             {
-                throw new AcmeException(string.Format(Strings.ErrorInvalidOrderStatusForFinalize, order.Status?.ToString() ?? "Unknown"));
+                throw new AcmeException(string.Format(Strings.ErrorInvalidOrderStatusForFinalize, order?.Status?.ToString() ?? "Unknown"));
             }
 
             order = await finalize();
