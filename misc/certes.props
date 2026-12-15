@@ -11,7 +11,7 @@
     <AssemblyVersion>3.0.0.0</AssemblyVersion>
 
     <!-- Base NuGet version: bump per release -->
-    <CertesBaseVersion>3.0.0-certkit.1</CertesBaseVersion>
+    <CertesBaseVersion>3.0.0-certkit.14</CertesBaseVersion>
   </PropertyGroup>
 
 
