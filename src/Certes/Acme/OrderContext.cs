@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
 using System.Threading.Tasks;
 using Certes.Acme.Resource;
 using Certes.Jws;
+using Certes.Properties;
 
 namespace Certes.Acme
 {
@@ -57,40 +59,33 @@ namespace Certes.Acme
         /// <param name="numRetries">The number of retries while waiting for the certificate URI to become available.</param>
         /// </summary>
         /// <returns>The certificate chain in PEM.</returns>
-        public async Task<CertificateChain> Download(string preferredChain = null, int numRetries = 1)
+        public Task<CertificateChain> Download(string preferredChain = null, int numRetries = 1)
         {
-            var order = await Resource();
-            while (order?.Certificate == null && numRetries-- > 0)
-            {
-                await DelayBeforeRetry(RetryAfter);
-                order = await Resource();
-            }
-
-            return await DownloadCore(order, preferredChain);
+            return DownloadCore(preferredChain, () => numRetries-- > 0);
         }
 
         /// <inheritdoc/>
-        public async Task<CertificateChain> Download(TimeSpan maxWait, string preferredChain = null)
+        public Task<CertificateChain> Download(TimeSpan maxWait, string preferredChain = null)
         {
             var deadline = DateTime.UtcNow + maxWait;
+            return DownloadCore(preferredChain, () => DateTime.UtcNow < deadline);
+        }
+
+        private async Task<CertificateChain> DownloadCore(string preferredChain, Func<bool> canRetry)
+        {
             var order = await Resource();
-            while (order?.Certificate == null && DateTime.UtcNow < deadline)
+            while (order?.Certificate == null && canRetry())
             {
                 await DelayBeforeRetry(RetryAfter);
                 order = await Resource();
             }
 
-            return await DownloadCore(order, preferredChain);
-        }
-
-        private async Task<CertificateChain> DownloadCore(Resource.Order order, string preferredChain)
-        {
             if (order?.Certificate == null)
             {
                 throw new AcmeException($"Certificate URI is not available for order '{Location}'.");
             }
 
-            var resp = await Context.HttpClient.Post<string>(Context, order.Certificate, null, false);
+            var resp = await PostCertificate(order.Certificate, canRetry);
 
             var defaultChain = new CertificateChain(resp.Resource);
             if (defaultChain.MatchesPreferredChain(preferredChain) || resp.Links == null || !resp.Links.Contains("alternate"))
@@ -99,7 +94,7 @@ namespace Certes.Acme
             var alternateLinks = resp.Links["alternate"].ToList();
             foreach (var alternate in alternateLinks)
             {
-                resp = await Context.HttpClient.Post<string>(Context, alternate, null, false);
+                resp = await PostCertificate(alternate, canRetry);
                 var chain = new CertificateChain(resp.Resource);
 
                 if (chain.MatchesPreferredChain(preferredChain))
@@ -107,6 +102,40 @@ namespace Certes.Acme
             }
 
             return defaultChain;
+        }
+
+        private async Task<AcmeHttpResponse<string>> PostCertificate(Uri uri, Func<bool> canRetry)
+        {
+            while (true)
+            {
+                var resp = await Context.HttpClient.Post<string>(Context, uri, null, false);
+                if (resp.Error == null && !string.IsNullOrWhiteSpace(resp.Resource))
+                    return resp;
+
+                if (!IsTransient(resp.Error) || !canRetry())
+                {
+                    if (resp.Error != null)
+                        throw new AcmeRequestException(string.Format(Strings.ErrorFetchResource, uri), resp.Error);
+
+                    throw new AcmeException($"Empty certificate response from '{uri}'.");
+                }
+
+                await DelayBeforeRetry(resp.RetryAfter);
+            }
+        }
+
+        // An empty response (error == null) or a server-side failure other than a rate limit.
+        private static bool IsTransient(AcmeError error)
+        {
+            if (error == null)
+                return true;
+
+            if (error.Type == "urn:ietf:params:acme:error:rateLimited")
+                return false;
+
+            return error.Type == "urn:ietf:params:acme:error:serverInternal" ||
+                error.Status is HttpStatusCode.InternalServerError or HttpStatusCode.BadGateway
+                    or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout;
         }
 
         protected virtual Task DelayBeforeRetry(int retryAfterSeconds)

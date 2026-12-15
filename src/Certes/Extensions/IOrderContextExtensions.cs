@@ -62,7 +62,7 @@ namespace Certes
         /// <param name="context">The order context.</param>
         /// <param name="csr">The CSR.</param>
         /// <param name="key">The private key for the certificate.</param>
-        /// <param name="retryCount">Number of retries shared by order readiness, processing, and certificate URI polling. (default = 1)</param>
+        /// <param name="retryCount">Retries shared by order readiness, processing, certificate URI polling, and certificate downloads. (default = 1)</param>
         /// <param name="preferredChain">The preferred Root Certificate.</param>
         /// <returns>
         /// The certificate generated.
