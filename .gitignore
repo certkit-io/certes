@@ -253,3 +253,4 @@ local.settings.json
 .DS_Store
 *.arm.json
 *Zip Deploy.json
+.opencode/
